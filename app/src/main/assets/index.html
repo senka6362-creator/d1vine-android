@@ -1558,5 +1558,17 @@
             });
         }
     </script>
+<script>
+window.addEventListener('divine-open-chat', function(event) {
+    const detail = event.detail || {};
+    if (!detail.chatId) return;
+    const waitForAccount = () => {
+        if (typeof currentUserId !== 'undefined' && currentUserId && typeof openChat === 'function') {
+            openChat(detail.chatId, String(detail.isGroup) === 'true');
+        } else { setTimeout(waitForAccount, 400); }
+    };
+    waitForAccount();
+});
+</script>
 </body>
 </html>
