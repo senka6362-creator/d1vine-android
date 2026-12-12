@@ -691,7 +691,7 @@
             min-width: 0;
         }
         .s-row-title {
-               font-size: 15px;
+ font-size: 15px;
             font-weight: 500;
             color: var(--text-main);
         }
@@ -1155,12 +1155,6 @@
                         <div class="s-row-text">
                             <div class="s-row-title">Выйти из аккаунта</div>
                         </div>
-            </div>
-                    <div class="tg-settings-row" onclick="deleteCurrentAccount()">
-                        <div class="s-icon-circle" style="background: #dc2626;">🗑️</div>
-                        <div class="s-row-text">
-                            <div class="s-row-title" style="color: #ff453a;">Удалить аккаунт</div>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -1544,7 +1538,7 @@
         }
 
         function triggerAvatarChange() {
-            document.getElementById('avatarFileInput').click();
+            document.getElemntById('avatarFileInput').click();
         }
 
         function handleAvatarUpload(event) {
@@ -1964,13 +1958,12 @@
                         }
 
                         let chatKey = getChatKey(currentUserId, id);
-    let privateMessagesRef = rtdb.ref('chats/' + chatKey);
+                        let privateMessagesRef = rtdb.ref('chats/' + chatKey);
                         let firstLoad = true;
                         let privateMessagesCallback = msgSnap => {
                             let msgs = msgSnap.val() || {};
                             let entries = Object.entries(msgs).filter(([, m]) => !!m);
-                            let unreadCount = 0;
-                            entries.forEach(([, m]) => {
+                            let unreadCount = 0;                           entries.forEach(([, m]) => {
                                 if (m.sender !== currentUserId && !m.read) {
                                     unreadCount++;
                                 }
@@ -2367,7 +2360,7 @@
             } else {
                 rtdb.ref('groups/' + activeChatId + '/members').once('value', snap => {
                     let members = snap.val() || [];
-                    let newMembers = members.filter(id => id !== currentUserId);
+                              let newMembers = members.filter(id => id !== currentUserId);
                     rtdb.ref('groups/' + activeChatId + '/members').set(newMembers);
                 });
             }
