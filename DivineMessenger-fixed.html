@@ -691,7 +691,7 @@
             min-width: 0;
         }
         .s-row-title {
-    font-size: 15px;
+               font-size: 15px;
             font-weight: 500;
             color: var(--text-main);
         }
@@ -1155,7 +1155,7 @@
                         <div class="s-row-text">
                             <div class="s-row-title">Выйти из аккаунта</div>
                         </div>
-                    </div>
+            </div>
                     <div class="tg-settings-row" onclick="deleteCurrentAccount()">
                         <div class="s-icon-circle" style="background: #dc2626;">🗑️</div>
                         <div class="s-row-text">
@@ -1536,7 +1536,7 @@
                 document.getElementById('privAvatarVal').innerText = val;
                 rtdb.ref('users/' + currentUserId + '/privacyAvatar').set(val);
             } else if (type === 'messaging') {
-     privacyMsgIndex = (privacyMsgIndex + 1) % privacyMsgModes.length;
+                privacyMsgIndex = (privacyMsgIndex + 1) % privacyMsgModes.length;
                 let val = privacyMsgModes[privacyMsgIndex];
                 document.getElementById('privMsgVal').innerText = val;
                 rtdb.ref('users/' + currentUserId + '/privacyMsg').set(val);
@@ -1964,7 +1964,357 @@
                         }
 
                         let chatKey = getChatKey(currentUserId, id);
-                  color = "#ff453a";
+    let privateMessagesRef = rtdb.ref('chats/' + chatKey);
+                        let firstLoad = true;
+                        let privateMessagesCallback = msgSnap => {
+                            let msgs = msgSnap.val() || {};
+                            let entries = Object.entries(msgs).filter(([, m]) => !!m);
+                            let unreadCount = 0;
+                            entries.forEach(([, m]) => {
+                                if (m.sender !== currentUserId && !m.read) {
+                                    unreadCount++;
+                                }
+                            });
+
+                            let hasBadge = (!user.isFrozen) && isDeveloper(user);
+                            let statusClass = (id === SPECIAL_USER_ID || user.isFrozen) ? 'status-offline' : getStatusClass(user.status);
+                            let avatarToShow = user.isFrozen ? FROZEN_AVATAR : (user.avatar || DEFAULT_AVATAR);
+                            let lastPreview = user.isFrozen ? 'Аккаунт заморожен' : (id === SPECIAL_USER_ID ? 'не в сети' : getStatusText(user.status));
+                            let lastTime = '';
+
+                            let lastEntry = entries[entries.length - 1];
+                            if (lastEntry) {
+                                const [lastKey, lastMsg] = lastEntry;
+                                lastPreview = (lastMsg.sender === currentUserId ? 'Вы: ' : '') + lastMsg.text;
+                                lastTime = formatShortTime(lastMsg.time);
+
+                                if (!firstLoad && knownLastMsgKeys[chatKey] !== lastKey && lastMsg.sender !== currentUserId) {
+                                    if (activeChatId !== id || document.hidden) {
+                                        triggerD1vineNotification(user.name, lastMsg.text, avatarToShow, id, false);
+                                    }
+                                }
+                                knownLastMsgKeys[chatKey] = lastKey;
+                            }
+                            firstLoad = false;
+
+                            renderChatItem(id, user.name, avatarToShow, lastPreview, lastTime, false, unreadCount, { statusClass, hasBadge });
+                        };
+                        privateMessagesRef.on('value', privateMessagesCallback);
+                        chatListMessageListeners.push({ref: privateMessagesRef, callback: privateMessagesCallback});
+                    });
+                });
+            });
+        }
+
+        function renderChatItem(id, name, avatar, subtitle, timeStr, isGroup, unreadCount, meta) {
+            cachedChatItems[id] = { name, unreadCount };
+            updateTotalUnreadCounter();
+
+            let contactsListEl = document.getElementById('contactsList');
+            let existing = document.getElementById('chat_item_' + id);
+            if (existing) existing.remove();
+
+            let div = document.createElement('div');
+            div.id = 'chat_item_' + id;
+            div.className = 'tg-chat-item';
+            div.dataset.searchName = (name + ' ' + id).toLowerCase();
+
+            let badgeHTML = unreadCount > 0 ? `<span class="unread-badge">${unreadCount}</span>` : '';
+            let statusDotHTML = (!isGroup && meta) ? `<span class="status-dot ${meta.statusClass}"></span>` : '';
+            let verifiedHTML = (!isGroup && meta && meta.hasBadge) ? `<span class="verified-badge">✓</span>` : '';
+
+            div.innerHTML = `
+                <div class="tg-avatar-wrap">
+                    <img class="tg-avatar" src="${avatar}" alt="">
+                    ${statusDotHTML}
+                </div>
+                <div class="tg-chat-info">
+                    <div class="tg-chat-top">
+                        <div class="tg-chat-name">
+                            <span style="overflow: hidden; text-overflow: ellipsis;">${name}</span>
+                            ${verifiedHTML}
+                        </div>
+                        <div class="tg-chat-time">${timeStr || ''}</div>
+                    </div>
+                    <div class="tg-chat-bottom">
+                        <div class="tg-chat-sub">${subtitle}</div>
+                        ${badgeHTML}
+                    </div>
+                </div>
+            `;
+
+            div.onclick = () => openChat(id, isGroup);
+            contactsListEl.prepend(div);
+            filterChatList();
+        }
+
+        function filterChatList() {
+            const q = (document.getElementById('chatFilterInput')?.value || '').trim().toLowerCase();
+            document.querySelectorAll('.tg-chat-item').forEach(el => {
+                const hay = el.dataset.searchName || '';
+                el.style.display = (!q || hay.includes(q)) ? 'flex' : 'none';
+            });
+        }
+
+        function handleQuickSearchEnter(e) {
+            if (e.key === 'Enter') {
+                const val = document.getElementById('chatFilterInput').value.trim().replace('#', '');
+                if (/^\d{4}$/.test(val)) {
+                    openSearchModal();
+                    document.getElementById('searchIdInput').value = val;
+                    searchUser();
+                }
+            }
+        }
+
+        function getStatusClass(st) {
+            if (st === 'idle') return 'status-idle';
+            if (st === 'dnd') return 'status-dnd';
+            if (st === 'offline') return 'status-offline';
+            return 'status-online';
+        }
+
+        function getStatusText(st) {
+            if (st === 'idle') return 'неактивен';
+            if (st === 'dnd') return 'не беспокоить';
+            if (st === 'offline') return 'был(а) недавно';
+            return 'в сети';
+        }
+
+        function openChat(targetId, isGroup) {
+            stopActiveMessagesListener();
+            activeChatId = targetId;
+            activeIsGroup = isGroup;
+
+            document.querySelectorAll('.screen, .modal-screen').forEach(s => s.classList.add('hidden'));
+            document.getElementById('tgBottomNav').classList.add('hidden');
+            document.getElementById('activeChatScreen').classList.remove('hidden');
+
+            if (isGroup) {
+                document.getElementById('chatInputBoxContainer').style.display = 'flex';
+                document.getElementById('privacyBannerContainer').classList.add('hidden');
+                rtdb.ref('groups/' + targetId).once('value', snapshot => {
+                    let group = snapshot.val();
+                    if (!group) return;
+                    document.getElementById('roomUserName').innerText = group.name;
+                    document.getElementById('roomUserAvatar').src = group.avatar || GROUP_AVATAR;
+                    document.getElementById('roomUserStatusText').innerText = `участников: ${group.members.length}`;
+                    document.getElementById('roomUserBadge').classList.add('hidden');
+                });
+                markGroupMessagesRead(targetId);
+                loadMessages();
+            } else {
+                rtdb.ref('users/' + targetId).once('value', snapshot => {
+                    let user = snapshot.val();
+                    if (!user || user.isDeleted) {
+                        rtdb.ref('users/' + currentUserId + '/contacts/' + targetId).remove();
+                        alert('Этот аккаунт удален.');
+                        backToChats();
+                        return;
+                    }
+
+                    markPrivateMessagesRead(targetId);
+                    updateChatUIPrivate(targetId, user);
+                });
+            }
+        }
+
+        function markPrivateMessagesRead(targetId) {
+            let chatKey = getChatKey(currentUserId, targetId);
+            rtdb.ref('chats/' + chatKey).once('value', snap => {
+                let msgs = snap.val();
+                if (!msgs) return;
+                let updates = {};
+                Object.keys(msgs).forEach(msgId => {
+                    let m = msgs[msgId];
+                    if (m && m.sender !== currentUserId && !m.read) {
+                        updates[msgId + '/read'] = true;
+                    }
+                });
+                if (Object.keys(updates).length > 0) {
+                    rtdb.ref('chats/' + chatKey).update(updates);
+                }
+            });
+        }
+
+        function markGroupMessagesRead(groupId) {
+            rtdb.ref('group_chats/' + groupId).once('value', snap => {
+                let msgs = snap.val();
+                if (!msgs) return;
+                let updates = {};
+                Object.keys(msgs).forEach(msgId => {
+                    let m = msgs[msgId];
+                    if (m && m.sender !== currentUserId) {
+                        updates[msgId + '/readBy/' + currentUserId] = true;
+                    }
+                });
+                if (Object.keys(updates).length > 0) {
+                    rtdb.ref('group_chats/' + groupId).update(updates);
+                }
+            });
+        }
+
+        function updateChatUIPrivate(targetId, user) {
+            if (activeChatId !== targetId || activeIsGroup) return;
+
+            let roomNameEl = document.getElementById('roomUserName');
+            let roomStatusEl = document.getElementById('roomUserStatusText');
+            let roomAvatarEl = document.getElementById('roomUserAvatar');
+            let roomBadge = document.getElementById('roomUserBadge');
+            let inputBoxContainer = document.getElementById('chatInputBoxContainer');
+            let privacyBannerContainer = document.getElementById('privacyBannerContainer');
+
+            roomNameEl.innerText = user.name;
+            if (!user.isFrozen && isDeveloper(user)) roomBadge.classList.remove('hidden');
+            else roomBadge.classList.add('hidden');
+
+            if (user.isFrozen) {
+                roomAvatarEl.src = FROZEN_AVATAR;
+                roomStatusEl.innerText = "Аккаунт заморожен";
+                inputBoxContainer.style.display = 'none';
+                privacyBannerContainer.classList.remove('hidden');
+                privacyBannerContainer.innerText = "Аккаунт заморожен.";
+                renderEmptyChatPlaceholder();
+                return;
+            }
+
+            roomAvatarEl.src = user.avatar || DEFAULT_AVATAR;
+
+            rtdb.ref('users/' + targetId + '/contacts/' + currentUserId).once('value', contactSnap => {
+                let isContactPresent = contactSnap.exists() && contactSnap.val() === true;
+
+                if (targetId === SPECIAL_USER_ID || user.isLockedByPrivacy || (!isContactPresent && user.privacyMsg === 'Только тем кому я первый напишу')) {
+                    roomStatusEl.innerText = "был(а) недавно";
+                    inputBoxContainer.style.display = 'none';
+                    privacyBannerContainer.classList.remove('hidden');
+                    privacyBannerContainer.innerText = "Этот человек ограничил круг лиц, которые могут ему писать.";
+                    renderEmptyChatPlaceholder();
+                } else {
+                    roomStatusEl.innerText = getStatusText(user.status);
+                    inputBoxContainer.style.display = 'flex';
+                    privacyBannerContainer.classList.add('hidden');
+                    loadMessages();
+                }
+            });
+        }
+
+        function renderEmptyChatPlaceholder() {
+            const messagesBox = document.getElementById('messagesBox');
+            messagesBox.innerHTML = `
+                <div class="empty-chat-card">
+                    <div class="empty-chat-title">Здесь пока ничего нет...</div>
+                    <div class="empty-chat-sub">Отправьте сообщение или нажмите на приветствие ниже.</div>
+                    <div class="empty-chat-sticker" onclick="sendQuickHello()">🐶👋</div>
+                </div>
+            `;
+        }
+
+        function sendQuickHello() {
+            const input = document.getElementById('msgInput');
+            if (!input.value.trim()) {
+                input.value = "Привет! 👋";
+            }
+            sendMsg();
+        }
+
+        function backToChats() {
+            stopActiveMessagesListener();
+            activeChatId = null;
+            switchBottomTab('chats');
+        }
+
+        function openRoomDetails() {
+            if (activeIsGroup) {
+                rtdb.ref('groups/' + activeChatId).once('value', snapshot => {
+                    let group = snapshot.val();
+                    if (!group) return;
+
+                    let isOwner = (group.owner === currentUserId);
+
+                    document.getElementById('upmAvatar').src = group.avatar || GROUP_AVATAR;
+                    document.getElementById('upmName').innerText = group.name;
+                    document.getElementById('upmId').innerText = "Группа • Создатель: " + (isOwner ? 'Вы' : 'Другой участник');
+                    document.getElementById('upmBadge').classList.add('hidden');
+                    document.getElementById('upmStatusBox').innerHTML = '';
+                    document.getElementById('upmVersionStatus').innerHTML = '';
+                    
+                    let settingsSection = document.getElementById('groupSettingsSection');
+                    settingsSection.classList.remove('hidden');
+
+                    let rulesInput = document.getElementById('groupRulesInput');
+                    let welcomeInput = document.getElementById('groupWelcomeInput');
+
+                    rulesInput.value = group.rules || "";
+                    welcomeInput.value = group.welcome || "";
+
+                    if (!isOwner) {
+                        rulesInput.setAttribute('disabled', 'true');
+                        welcomeInput.setAttribute('disabled', 'true');
+                    } else {
+                        rulesInput.removeAttribute('disabled');
+                        welcomeInput.removeAttribute('disabled');
+                    }
+
+                    let membersContainer = document.getElementById('groupMembersListContainer');
+                    membersContainer.innerHTML = '';
+
+                    group.members.forEach(mId => {
+                        rtdb.ref('users/' + mId).once('value', uSnap => {
+                            let mUser = uSnap.val();
+                            if (!mUser) return;
+                            
+                            let userRole = (group.roles && group.roles[mId]) ? group.roles[mId] : (mId === group.owner ? 'Создатель' : 'Участник');
+
+                            let item = document.createElement('div');
+                            item.style.cssText = "display: flex; align-items: center; justify-content: space-between; font-size: 13px; padding: 8px; background: var(--bg-input); border-radius: 10px;";
+                            
+                            let actionsHTML = '';
+                            if (isOwner && mId !== currentUserId) {
+                                actionsHTML = `
+                                    <div style="display: flex; gap: 6px;">
+                                        <button style="padding: 4px 8px; font-size: 11px; border-radius: 8px; border: none; background: var(--accent); color: #fff;" onclick="promptSetRole('${activeChatId}', '${mId}')">Роль</button>
+                                        <button style="padding: 4px 8px; font-size: 11px; border-radius: 8px; border: none; background: #e53935; color: #fff;" onclick="kickGroupMember('${activeChatId}', '${mId}')">Кик</button>
+                                    </div>
+                                `;
+                            }
+
+                            item.innerHTML = `
+                                <div>
+                                    <b>${mUser.name}</b> <span style="color: var(--accent); font-size: 11px;">[${userRole}]</span>
+                                </div>
+                                ${actionsHTML}
+                            `;
+                            membersContainer.appendChild(item);
+                        });
+                    });
+
+                    document.getElementById('upmActionButtons').innerHTML = `
+                        <button class="btn-primary" style="background: #e53935; color: #fff;" onclick="leaveOrDeleteGroup('${group.owner}')">${isOwner ? 'Распустить группу' : 'Покинуть группу'}</button>
+                    `;
+
+                    document.getElementById('userProfileModal').classList.remove('hidden');
+                });
+            } else {
+                document.getElementById('groupSettingsSection').classList.add('hidden');
+                rtdb.ref('users/' + activeChatId).once('value', snapshot => {
+                    let user = snapshot.val();
+                    if (!user || user.isDeleted) {
+                        rtdb.ref('users/' + currentUserId + '/contacts/' + activeChatId).remove();
+                        backToChats();
+                        return;
+                    }
+
+                    document.getElementById('upmAvatar').src = user.isFrozen ? FROZEN_AVATAR : (user.avatar || DEFAULT_AVATAR);
+                    document.getElementById('upmName').innerText = user.name;
+                    document.getElementById('upmId').innerText = "ID: #" + activeChatId;
+                    if (!user.isFrozen && isDeveloper(user)) document.getElementById('upmBadge').classList.remove('hidden');
+                    else document.getElementById('upmBadge').classList.add('hidden');
+
+                    let targetVer = user.clientVersion || 1;
+                    let verStatusEl = document.getElementById('upmVersionStatus');
+                    if (targetVer < CURRENT_CLIENT_VERSION) {
+                        verStatusEl.innerText = "Использует старую версию ⚠️";
+                        verStatusEl.style.color = "#ff453a";
                     } else {
                         verStatusEl.innerText = "Актуальная версия клиента";
                         verStatusEl.style.color = "var(--text-sub)";
